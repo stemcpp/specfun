@@ -1,5 +1,6 @@
 #include "stem/specfun.h"
 
+#include "keel/algo.h"
 #include "keel/arena.h"
 #include "keel/math.h"
 
@@ -36,6 +37,41 @@ u64 pow_mod_u64(u64 base, u64 exp, u64 mod) noexcept {
     return res;
 }
 
+template <typename ElemT, typename IsNonZero>
+Error colperm_order_impl(MatRef<ElemT> a, MutArrayRef<usize> order_out, Allocator* scratch_alloc,
+                         IsNonZero is_nz) {
+    const usize cols = a.cols();
+    if (order_out.size() < cols) return ErrorCode::InvalidArgument;
+    if (cols == 0) return Error::ok();
+
+    const usize rows = a.rows();
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    struct ColCount {
+        usize col_index;
+        usize nnz;
+    };
+    Array<ColCount> counts(scratch.allocator());
+    counts.reserve(cols);
+
+    for (usize c = 0; c < cols; ++c) {
+        const ArrayRef<ElemT> col = a.col(c);
+        usize nnz = 0;
+        for (usize r = 0; r < rows; ++r) {
+            if (is_nz(col[r])) ++nnz;
+        }
+        counts.push_back(ColCount{c, nnz});
+    }
+
+    keel::stable_sort(counts, [](const ColCount& lhs, const ColCount& rhs) noexcept {
+        return lhs.nnz < rhs.nnz;
+    }, scratch.allocator());
+
+    for (usize i = 0; i < cols; ++i) {
+        order_out[i] = counts[i].col_index;
+    }
+    return Error::ok();
+}
+
 } // namespace
 
 f64 factorial(u64 n) noexcept {
@@ -43,6 +79,18 @@ f64 factorial(u64 n) noexcept {
     f64 r = 1.0;
     for (u64 i = 2; i <= n; ++i) r *= as<f64>(i);
     return r;
+}
+
+bool try_factorial_batch(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept {
+    if (out.size() < in.size()) return false;
+    for (usize i = 0; i < in.size(); ++i) {
+        const f64 v = in[i];
+        if (!is_finite(v) || v < 0.0 || v != keel::floor(v)) {
+            return false;
+        }
+        out[i] = (v > 170.0) ? kInf : factorial(as<u64>(v));
+    }
+    return true;
 }
 
 f64 nchoosek(u64 n, u64 k) noexcept {
@@ -55,6 +103,91 @@ f64 nchoosek(u64 n, u64 k) noexcept {
         if (is_inf(r)) return Limits<f64>::infinity();
     }
     return keel::round(r);
+}
+
+Result<usize> nchoosek_row_count(usize n, usize k) noexcept {
+    if (k > n) return ErrorCode::InvalidArgument;
+    const usize kk = (k > n - k) ? (n - k) : k;
+    if (kk == 0) return usize{1};
+    usize r = 1;
+    for (usize i = 0; i < kk; ++i) {
+        const usize num = n - i;
+        usize den = i + 1;
+        const usize g = keel::gcd(r, den);
+        r /= g;
+        den /= g;
+        const usize num_div = num / den;
+        if (r > Limits<usize>::kMax / num_div) {
+            return ErrorCode::Overflow;
+        }
+        r *= num_div;
+    }
+    return r;
+}
+
+Error nchoosek_table(ArrayRef<f64> v, usize k, MutMatRef<f64> out, Allocator* scratch_alloc) {
+    const usize n = v.size();
+    if (k > n) return ErrorCode::InvalidArgument;
+    if (k == 0) {
+        return (out.cols() == 0) ? Error::ok() : ErrorCode::InvalidArgument;
+    }
+
+    const Result<usize> rows_res = nchoosek_row_count(n, k);
+    if (rows_res.is_err()) return rows_res.error();
+    const usize rows = *rows_res;
+    if (out.rows() != rows || out.cols() != k) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<usize> idx(k, scratch.allocator());
+    for (usize i = 0; i < k; ++i) idx[i] = i;
+
+    usize row = 0;
+    while (true) {
+        for (usize j = 0; j < k; ++j) {
+            out(row, j) = v[idx[j]];
+        }
+        ++row;
+        usize i = k;
+        while (i-- > 0) {
+            if (idx[i] != n - k + i) {
+                ++idx[i];
+                for (usize j = i + 1; j < k; ++j) {
+                    idx[j] = idx[j - 1] + 1;
+                }
+                break;
+            }
+            if (i == 0) {
+                row = rows;
+            }
+        }
+        if (row >= rows) break;
+    }
+    return Error::ok();
+}
+
+Error perms_table(ArrayRef<f64> v, MutMatRef<f64> out, Allocator* scratch_alloc) {
+    if (v.empty()) {
+        return (out.cols() == 0) ? Error::ok() : ErrorCode::InvalidArgument;
+    }
+    const usize n = v.size();
+    if (n > kPermsMaxN) return ErrorCode::InvalidArgument;
+
+    const usize rows = as<usize>(factorial_u64(n));
+    if (out.rows() != rows || out.cols() != n) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<f64> cur(v, scratch.allocator());
+    keel::sort(cur.begin(), cur.end(), [](f64 a, f64 b) noexcept { return a > b; });
+
+    usize row = 0;
+    do {
+        for (usize c = 0; c < n; ++c) {
+            out(row, c) = cur[c];
+        }
+        ++row;
+    } while (keel::prev_permutation(cur.begin(), cur.end()));
+
+    return Error::ok();
 }
 
 bool is_prime_u64(u64 n) noexcept {
@@ -89,6 +222,18 @@ bool is_prime_u64(u64 n) noexcept {
         if (composite) return false;
     }
     return true;
+}
+
+void is_prime_f64_batch(ArrayRef<f64> in, MutArrayRef<u8> out) noexcept {
+    const usize n = keel::min(in.size(), out.size());
+    const f64 max_u64_f64 = as<f64>(Limits<u64>::kMax);
+    for (usize i = 0; i < n; ++i) {
+        const f64 v = in[i];
+        out[i] = (is_finite(v) && v >= 0.0 && v == keel::floor(v) && v < max_u64_f64 &&
+                  is_prime_u64(as<u64>(v)))
+                     ? u8{1}
+                     : u8{0};
+    }
 }
 
 Array<u64> primes_up_to(u64 n, Allocator* alloc) {
@@ -132,6 +277,17 @@ Result<Array<u64>> factor_u64(u64 n, Allocator* alloc) {
     }
     if (m > 1) out.push_back(m);
     return out;
+}
+
+Error colperm_order(MatRef<f64> a, MutArrayRef<usize> order_out, Allocator* scratch_alloc) {
+    return colperm_order_impl(a, order_out, scratch_alloc,
+                              [](f64 v) noexcept { return v != 0.0; });
+}
+
+Error colperm_order(MatRef<c64> a, MutArrayRef<usize> order_out, Allocator* scratch_alloc) {
+    return colperm_order_impl(a, order_out, scratch_alloc, [](c64 v) noexcept {
+        return v.real() != 0.0 || v.imag() != 0.0;
+    });
 }
 
 } // namespace stem::specfun

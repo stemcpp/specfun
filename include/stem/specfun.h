@@ -4,6 +4,7 @@
 #include "keel/complex.h"
 #include "keel/core.h"
 #include "keel/error.h"
+#include "keel/md_ref.h"
 #include "keel/memory.h"
 #include "keel/ref.h"
 #include "keel/result.h"
@@ -18,7 +19,9 @@ using keel::Error;
 using keel::f32;
 using keel::f64;
 using keel::i32;
+using keel::MatRef;
 using keel::MutArrayRef;
+using keel::MutMatRef;
 using keel::Result;
 using keel::u8;
 using keel::u64;
@@ -169,17 +172,58 @@ struct EllipJ {
 /// Exact double factorial n! (returns +Inf for n > 170).
 [[nodiscard]] f64 factorial(u64 n) noexcept;
 
+/// Maximum vector length supported by `perms_table` (11! = 39,916,800 rows).
+inline constexpr usize kPermsMaxN = 11;
+
+/// Exact unsigned 64-bit factorial n! (returns 1 for n <= 1, exact n! for 2 <= n <= 20, 0 if n > 20).
+[[nodiscard]] constexpr u64 factorial_u64(usize n) noexcept {
+    if (n > 20) return 0;
+    u64 f = 1;
+    for (usize i = 2; i <= n; ++i) {
+        f *= keel::as<u64>(i);
+    }
+    return f;
+}
+
+/// Validates that all elements of `in` are finite non-negative integers and writes `n!` into `out`.
+/// Returns `false` if `out.size() < in.size()` or any entry of `in` is not a finite non-negative integer.
+[[nodiscard]] bool try_factorial_batch(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept;
+
 /// Binomial coefficient C(n, k) as IEEE-754 double (returns 0 if k > n).
 [[nodiscard]] f64 nchoosek(u64 n, u64 k) noexcept;
 
+/// Computes exact `C(n, k)` row count in `usize`, returning `InvalidArgument` if `k > n` or
+/// `Overflow` if the binomial coefficient exceeds `Limits<usize>::kMax`.
+[[nodiscard]] Result<usize> nchoosek_row_count(usize n, usize k) noexcept;
+
+/// Generates all k-combinations of `v` in lexicographic index order into column-major `out`
+/// of shape `(C(v.size(), k) x k)` (for `k == 0`, requires `out.cols() == 0`).
+[[nodiscard]] Error nchoosek_table(ArrayRef<f64> v, usize k, MutMatRef<f64> out,
+                                 Allocator* scratch_alloc = nullptr);
+
+/// Generates permutations of `v` in reverse lexicographic order into column-major `out`
+/// of shape `(v.size()! x v.size())` (requires `v.size() <= kPermsMaxN`; if `v.empty()`, requires `out.cols() == 0`).
+[[nodiscard]] Error perms_table(ArrayRef<f64> v, MutMatRef<f64> out,
+                              Allocator* scratch_alloc = nullptr);
+
 /// Deterministic trial-division / Miller-Rabin primality check for 64-bit unsigned integer.
 [[nodiscard]] bool is_prime_u64(u64 n) noexcept;
+
+/// Batch primality check on `f64` values into `u8` flags (`1` if finite non-negative integer <= 2^64-1 and prime, else `0`).
+void is_prime_f64_batch(ArrayRef<f64> in, MutArrayRef<u8> out) noexcept;
 
 /// Sieve of Eratosthenes returning all primes <= n in ascending order.
 [[nodiscard]] Array<u64> primes_up_to(u64 n, Allocator* alloc = nullptr);
 
 /// Prime factorization of n in ascending order with multiplicity (`InvalidArgument` if n == 0, empty if n == 1).
 [[nodiscard]] Result<Array<u64>> factor_u64(u64 n, Allocator* alloc = nullptr);
+
+/// Computes 0-based column permutation sorting columns of `a` stably by ascending nonzero count.
+[[nodiscard]] Error colperm_order(MatRef<f64> a, MutArrayRef<usize> order_out,
+                                Allocator* scratch_alloc = nullptr);
+
+[[nodiscard]] Error colperm_order(MatRef<c64> a, MutArrayRef<usize> order_out,
+                                Allocator* scratch_alloc = nullptr);
 
 // ============================================================================
 // 11. Batch / Vectorized Special Functions (f32 / f64, SIMD + multi-threaded)

@@ -285,6 +285,131 @@ void test_legendre_ellip_marcum_comb() {
     CHECK(stem::specfun::factor_u64(0).is_err());
     auto fs1 = stem::specfun::factor_u64(1);
     CHECK(fs1.is_ok() && fs1->empty());
+
+    // factorial_u64 (constexpr & boundary)
+    static_assert(stem::specfun::factorial_u64(0) == 1ULL);
+    static_assert(stem::specfun::factorial_u64(1) == 1ULL);
+    static_assert(stem::specfun::factorial_u64(5) == 120ULL);
+    static_assert(stem::specfun::factorial_u64(20) == 2432902008176640000ULL);
+    static_assert(stem::specfun::factorial_u64(21) == 0ULL);
+    CHECK(stem::specfun::factorial_u64(11) == 39916800ULL);
+    CHECK(stem::specfun::factorial_u64(100) == 0ULL);
+
+    // try_factorial_batch
+    {
+        const keel::f64 fin[4] = {0.0, 5.0, 10.0, 171.0};
+        keel::f64 fout[4] = {};
+        CHECK(stem::specfun::try_factorial_batch({fin, 4}, {fout, 4}));
+        CHECK(fout[0] == 1.0 && fout[1] == 120.0 && fout[2] == 3628800.0 && keel::is_inf(fout[3]));
+        CHECK(!stem::specfun::try_factorial_batch({fin, 4}, {fout, 3}));
+        const keel::f64 bad_neg[2] = {1.0, -1.0};
+        const keel::f64 bad_frac[2] = {1.0, 2.5};
+        const keel::f64 bad_nan[2] = {1.0, keel::kNaN};
+        const keel::f64 bad_inf[2] = {1.0, keel::kInf};
+        CHECK(!stem::specfun::try_factorial_batch({bad_neg, 2}, {fout, 2}));
+        CHECK(!stem::specfun::try_factorial_batch({bad_frac, 2}, {fout, 2}));
+        CHECK(!stem::specfun::try_factorial_batch({bad_nan, 2}, {fout, 2}));
+        CHECK(!stem::specfun::try_factorial_batch({bad_inf, 2}, {fout, 2}));
+    }
+
+    // is_prime_f64_batch
+    {
+        const keel::f64 pin[9] = {-3.0, 0.0, 1.0, 2.0, 2.5, 17.0, 104727.0, 104729.0, keel::kInf};
+        keel::u8 pout[9] = {};
+        stem::specfun::is_prime_f64_batch({pin, 9}, {pout, 9});
+        CHECK(pout[0] == 0 && pout[1] == 0 && pout[2] == 0 && pout[3] == 1 && pout[4] == 0);
+        CHECK(pout[5] == 1 && pout[6] == 0 && pout[7] == 1 && pout[8] == 0);
+        // 2^64 (out of u64 range) must safely produce 0 without UB
+        const keel::f64 p264[1] = {18446744073709551616.0};
+        keel::u8 p264_out[1] = {1};
+        stem::specfun::is_prime_f64_batch({p264, 1}, {p264_out, 1});
+        CHECK(p264_out[0] == 0);
+    }
+
+    // perms_table
+    {
+        CHECK(stem::specfun::perms_table({}, keel::MutMatRef<keel::f64>{}).is_ok());
+        const keel::f64 v1[1] = {7.0};
+        keel::f64 p1[1] = {};
+        CHECK(stem::specfun::perms_table({v1, 1}, keel::MutMatRef<keel::f64>(p1, 1, 1)).is_ok());
+        CHECK(p1[0] == 7.0);
+
+        const keel::f64 v3[3] = {1.0, 3.0, 2.0};
+        keel::f64 p3[6 * 3] = {};
+        keel::MutMatRef<keel::f64> p3_ref(p3, 6, 3);
+        CHECK(stem::specfun::perms_table({v3, 3}, p3_ref).is_ok());
+        const keel::f64 expected[6][3] = {
+            {3.0, 2.0, 1.0}, {3.0, 1.0, 2.0}, {2.0, 3.0, 1.0},
+            {2.0, 1.0, 3.0}, {1.0, 3.0, 2.0}, {1.0, 2.0, 3.0},
+        };
+        for (keel::usize r = 0; r < 6; ++r) {
+            for (keel::usize c = 0; c < 3; ++c) {
+                CHECK(p3_ref(r, c) == expected[r][c]);
+            }
+        }
+        // Wrong shape or > kPermsMaxN rejected
+        CHECK(!stem::specfun::perms_table({v3, 3}, keel::MutMatRef<keel::f64>(p3, 5, 3)).is_ok());
+        keel::f64 v12[12] = {};
+        CHECK(!stem::specfun::perms_table({v12, 12}, keel::MutMatRef<keel::f64>{}).is_ok());
+    }
+
+    // nchoosek_row_count & nchoosek_table
+    {
+        auto rc0 = stem::specfun::nchoosek_row_count(10, 0);
+        CHECK(rc0.is_ok() && *rc0 == 1);
+        auto rc1 = stem::specfun::nchoosek_row_count(10, 3);
+        CHECK(rc1.is_ok() && *rc1 == 120);
+        auto rc2 = stem::specfun::nchoosek_row_count(62, 31);
+        CHECK(rc2.is_ok() && *rc2 == 465428353255261088ULL);
+        auto rc_bad = stem::specfun::nchoosek_row_count(3, 5);
+        CHECK(rc_bad.is_err() && rc_bad.error().code == keel::ErrorCode::InvalidArgument);
+        auto rc_ovf = stem::specfun::nchoosek_row_count(100, 50);
+        CHECK(rc_ovf.is_err() && rc_ovf.error().code == keel::ErrorCode::Overflow);
+
+        const keel::f64 cv[4] = {10.0, 20.0, 30.0, 40.0};
+        CHECK(stem::specfun::nchoosek_table({cv, 4}, 0, keel::MutMatRef<keel::f64>{}).is_ok());
+        keel::f64 c_out[6 * 2] = {};
+        keel::MutMatRef<keel::f64> c_ref(c_out, 6, 2);
+        CHECK(stem::specfun::nchoosek_table({cv, 4}, 2, c_ref).is_ok());
+        const keel::f64 c_exp[6][2] = {
+            {10.0, 20.0}, {10.0, 30.0}, {10.0, 40.0},
+            {20.0, 30.0}, {20.0, 40.0}, {30.0, 40.0},
+        };
+        for (keel::usize r = 0; r < 6; ++r) {
+            for (keel::usize c = 0; c < 2; ++c) {
+                CHECK(c_ref(r, c) == c_exp[r][c]);
+            }
+        }
+        CHECK(!stem::specfun::nchoosek_table({cv, 4}, 5, c_ref).is_ok());
+        CHECK(!stem::specfun::nchoosek_table({cv, 4}, 2, keel::MutMatRef<keel::f64>(c_out, 5, 2)).is_ok());
+    }
+
+    // colperm_order (f64 & c64, including stable tie-breaking)
+    {
+        // Column-major 3x4: col0 nnz=2, col1 nnz=1, col2 nnz=2, col3 nnz=0
+        const keel::f64 mf[12] = {
+            1.0, 0.0, 2.0,
+            0.0, 5.0, 0.0,
+            3.0, 4.0, 0.0,
+            0.0, 0.0, 0.0,
+        };
+        keel::usize order[4] = {};
+        CHECK(stem::specfun::colperm_order(keel::MatRef<keel::f64>(mf, 3, 4), {order, 4}).is_ok());
+        CHECK(order[0] == 3 && order[1] == 1 && order[2] == 0 && order[3] == 2);
+
+        // Complex 2x3: col0 nnz=2, col1 nnz=1 (pure imag), col2 nnz=1 (real)
+        const keel::c64 mc[6] = {
+            {1.0, 0.0}, {0.0, 2.0},
+            {0.0, 0.0}, {0.0, -3.0},
+            {4.0, 0.0}, {0.0, 0.0},
+        };
+        keel::usize corder[3] = {};
+        CHECK(stem::specfun::colperm_order(keel::MatRef<keel::c64>(mc, 2, 3), {corder, 3}).is_ok());
+        CHECK(corder[0] == 1 && corder[1] == 2 && corder[2] == 0);
+
+        CHECK(stem::specfun::colperm_order(keel::MatRef<keel::f64>{}, {}).is_ok());
+        CHECK(!stem::specfun::colperm_order(keel::MatRef<keel::f64>(mf, 3, 4), {order, 3}).is_ok());
+    }
 }
 
 bool write_f64_file(keel::StringRef dir, keel::StringRef name, keel::ArrayRef<keel::f64> data) {
