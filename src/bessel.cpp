@@ -411,6 +411,10 @@ f64 besselj(f64 nu, f64 x) noexcept {
     return rj;
 }
 
+f64 besselj(f64 nu, f64 x, bool /*scale*/) noexcept {
+    return besselj(nu, x);
+}
+
 f64 bessely(f64 nu, f64 x) noexcept {
     if (is_nan(nu) || is_nan(x) || is_inf(nu)) return Limits<f64>::quiet_nan();
     if (x < 0.0) return Limits<f64>::quiet_nan();
@@ -432,6 +436,10 @@ f64 bessely(f64 nu, f64 x) noexcept {
     f64 rj = 0.0, ry = 0.0, rjp = 0.0, ryp = 0.0;
     bessjy(x, nu, rj, ry, rjp, ryp);
     return ry;
+}
+
+f64 bessely(f64 nu, f64 x, bool /*scale*/) noexcept {
+    return bessely(nu, x);
 }
 
 f64 besseli(f64 nu, f64 x) noexcept {
@@ -466,6 +474,38 @@ f64 besseli(f64 nu, f64 x) noexcept {
     return combine_scaled(ri_s, -ri_shift, x);
 }
 
+f64 besseli(f64 nu, f64 x, bool scale) noexcept {
+    if (!scale) return besseli(nu, x);
+    if (is_nan(nu) || is_nan(x) || is_inf(nu)) return Limits<f64>::quiet_nan();
+    if (x == 0.0) {
+        if (nu == 0.0) return 1.0;
+        if (nu > 0.0 || is_near_integer(nu)) return 0.0;
+        return Limits<f64>::infinity();
+    }
+    if (x < 0.0) {
+        if (!is_near_integer(nu)) return Limits<f64>::quiet_nan();
+        const i64 n = as<i64>(keel::round(nu));
+        const f64 v = besseli(nu, -x, true);
+        return (n & 1) ? -v : v;
+    }
+    if (is_inf(x)) return 0.0;
+    if (keel::abs(nu) > kMaxOrder) return Limits<f64>::quiet_nan();
+    if (nu < 0.0) {
+        const f64 anu = -nu;
+        f64 ri_s = 0.0, rk_s = 0.0;
+        i32 ri_shift = 0, rk_shift = 0;
+        bessik_scaled(x, anu, ri_s, ri_shift, rk_s, rk_shift);
+        const f64 ri_sc = combine_scaled(ri_s, -ri_shift, 0.0);
+        if (is_near_integer(anu)) return ri_sc;
+        const f64 rk_sc = combine_scaled(rk_s, rk_shift, -2.0 * x);
+        return ri_sc + (2.0 / kPi) * sinpi_exact(anu) * rk_sc;
+    }
+    f64 ri_s = 0.0, rk_s = 0.0;
+    i32 ri_shift = 0, rk_shift = 0;
+    bessik_scaled(x, nu, ri_s, ri_shift, rk_s, rk_shift);
+    return combine_scaled(ri_s, -ri_shift, 0.0);
+}
+
 f64 besselk(f64 nu, f64 x) noexcept {
     if (is_nan(nu) || is_nan(x) || is_inf(nu)) return Limits<f64>::quiet_nan();
     if (x < 0.0) return Limits<f64>::quiet_nan();
@@ -479,6 +519,20 @@ f64 besselk(f64 nu, f64 x) noexcept {
     return combine_scaled(rk_s, rk_shift, -x);
 }
 
+f64 besselk(f64 nu, f64 x, bool scale) noexcept {
+    if (!scale) return besselk(nu, x);
+    if (is_nan(nu) || is_nan(x) || is_inf(nu)) return Limits<f64>::quiet_nan();
+    if (x < 0.0) return Limits<f64>::quiet_nan();
+    if (x == 0.0) return Limits<f64>::infinity();
+    if (is_inf(x)) return 0.0;
+    const f64 anu = keel::abs(nu);
+    if (anu > kMaxOrder) return Limits<f64>::quiet_nan();
+    f64 ri_s = 0.0, rk_s = 0.0;
+    i32 ri_shift = 0, rk_shift = 0;
+    bessik_scaled(x, anu, ri_s, ri_shift, rk_s, rk_shift);
+    return combine_scaled(rk_s, rk_shift, 0.0);
+}
+
 c64 besselh(f64 nu, f64 x, HankelKind kind) noexcept {
     if (kind != HankelKind::First && kind != HankelKind::Second) {
         const f64 nan = Limits<f64>::quiet_nan();
@@ -486,6 +540,13 @@ c64 besselh(f64 nu, f64 x, HankelKind kind) noexcept {
     }
     const f64 sign = (kind == HankelKind::First) ? 1.0 : -1.0;
     return c64(besselj(nu, x), sign * bessely(nu, x));
+}
+
+c64 besselh(f64 nu, f64 x, HankelKind kind, bool scale) noexcept {
+    const c64 h = besselh(nu, x, kind);
+    if (!scale || is_nan(h.real()) || is_nan(h.imag())) return h;
+    const f64 angle = (kind == HankelKind::First) ? -x : x;
+    return h * c64(keel::cos(angle), keel::sin(angle));
 }
 
 // ============================================================================
@@ -544,6 +605,42 @@ f64 airy(f64 x, AiryKind kind) noexcept {
     if (kind == AiryKind::AiPrime) return (ax / 3.0) * (besselj(2.0 / 3.0, zeta) - besselj(-2.0 / 3.0, zeta));
     if (kind == AiryKind::Bi) return (sax * kInvSqrt3) * (besselj(-1.0 / 3.0, zeta) - besselj(1.0 / 3.0, zeta));
     return (ax * kInvSqrt3) * (besselj(2.0 / 3.0, zeta) + besselj(-2.0 / 3.0, zeta));
+}
+
+f64 airy(f64 x, AiryKind kind, bool scale) noexcept {
+    if (!scale) return airy(x, kind);
+    const u8 k = as<u8>(kind);
+    if (is_nan(x) || k > 3u) return Limits<f64>::quiet_nan();
+    if (is_inf(x)) {
+        if (x > 0.0) {
+            if (k == 0u || k == 2u) return 0.0;
+            return (k == 1u) ? -Limits<f64>::infinity() : Limits<f64>::infinity();
+        }
+        return (k == 0u || k == 2u) ? 0.0 : Limits<f64>::quiet_nan();
+    }
+    if (x <= 0.0) return airy(x, kind);
+
+    constexpr f64 kInvSqrt3 = 0.577350269189625764509148780501957456;
+    const f64 zeta = (2.0 / 3.0) * x * keel::sqrt(x);
+    if (is_inf(zeta)) {
+        if (k == 0u || k == 2u) return 0.0;
+        return (k == 1u) ? -Limits<f64>::infinity() : Limits<f64>::infinity();
+    }
+    const f64 sx3 = keel::sqrt(x / 3.0);
+    if (kind == AiryKind::Ai) return keel::kInvPi * sx3 * besselk(1.0 / 3.0, zeta, true);
+    if (kind == AiryKind::AiPrime) return -(x * kInvSqrt3) * keel::kInvPi * besselk(2.0 / 3.0, zeta, true);
+    if (kind == AiryKind::Bi) return sx3 * (besseli(1.0 / 3.0, zeta, true) + besseli(-1.0 / 3.0, zeta, true));
+    return (x * kInvSqrt3) * (besseli(2.0 / 3.0, zeta, true) + besseli(-2.0 / 3.0, zeta, true));
+}
+
+c64 airy_c64(f64 x, AiryKind kind, bool scale) noexcept {
+    const f64 val = airy(x, kind, scale);
+    if (!scale || x >= 0.0 || is_nan(x) || is_inf(x) || (kind != AiryKind::Ai && kind != AiryKind::AiPrime)) {
+        return c64(val, 0.0);
+    }
+    const f64 ax = -x;
+    const f64 zeta = (2.0 / 3.0) * ax * keel::sqrt(ax);
+    return c64(val * keel::cos(zeta), -val * keel::sin(zeta));
 }
 
 } // namespace stem::specfun

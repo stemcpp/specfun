@@ -410,6 +410,147 @@ void test_legendre_ellip_marcum_comb() {
         CHECK(stem::specfun::colperm_order(keel::MatRef<keel::f64>{}, {}).is_ok());
         CHECK(!stem::specfun::colperm_order(keel::MatRef<keel::f64>(mf, 3, 4), {order, 3}).is_ok());
     }
+
+    // symrcm_order (f64 & c64)
+    {
+        const keel::f64 tri[25] = {
+            1, 1, 0, 0, 0,
+            1, 1, 1, 0, 0,
+            0, 1, 1, 1, 0,
+            0, 0, 1, 1, 1,
+            0, 0, 0, 1, 1,
+        };
+        keel::usize ord5[5] = {};
+        CHECK(stem::specfun::symrcm_order(keel::MatRef<keel::f64>(tri, 5, 5), {ord5, 5}).is_ok());
+        CHECK(ord5[0] == 4 && ord5[1] == 3 && ord5[2] == 2 && ord5[3] == 1 && ord5[4] == 0);
+
+        const keel::c64 dc[16] = {
+            {1,0}, {1,0}, {0,0}, {0,0},
+            {0,1}, {1,0}, {0,0}, {0,0},
+            {0,0}, {0,0}, {1,0}, {0,2},
+            {0,0}, {0,0}, {1,0}, {1,0},
+        };
+        keel::usize ord4[4] = {};
+        CHECK(stem::specfun::symrcm_order(keel::MatRef<keel::c64>(dc, 4, 4), {ord4, 4}).is_ok());
+        CHECK(ord4[0] == 1 && ord4[1] == 0 && ord4[2] == 3 && ord4[3] == 2);
+
+        CHECK(stem::specfun::symrcm_order(keel::MatRef<keel::f64>{}, {}).is_ok());
+        CHECK(!stem::specfun::symrcm_order(keel::MatRef<keel::f64>(tri, 4, 5), {ord5, 5}).is_ok());
+    }
+
+    // gcd_broadcast / ext_gcd_broadcast / lcm_broadcast
+    {
+        const keel::f64 ga[2] = {12.0, -8.0};
+        const keel::f64 gb[1] = {18.0};
+        keel::f64 gg[2] = {}, gu[2] = {}, gv[2] = {}, gl[2] = {};
+        const keel::usize d2[2] = {1u, 2u};
+        const keel::usize d1[2] = {1u, 1u};
+        CHECK(stem::specfun::gcd_broadcast(ga, {d2, 2u}, gb, {d1, 2u}, gg, {d2, 2u}).is_ok());
+        CHECK(gg[0] == 6.0 && gg[1] == 2.0);
+        CHECK(stem::specfun::ext_gcd_broadcast(ga, {d2, 2u}, gb, {d1, 2u}, gg, gu, gv, {d2, 2u}).is_ok());
+        CHECK(gg[0] == 6.0 && (ga[0] * gu[0] + gb[0] * gv[0] == gg[0]));
+        CHECK(gg[1] == 2.0 && (ga[1] * gu[1] + gb[0] * gv[1] == gg[1]));
+        CHECK(stem::specfun::lcm_broadcast(ga, {d2, 2u}, gb, {d1, 2u}, gl, {d2, 2u}).is_ok());
+        CHECK(gl[0] == 36.0 && gl[1] == 72.0);
+
+        const keel::f64 bad_f[1] = {2.5};
+        CHECK(!stem::specfun::gcd_broadcast(bad_f, {d1, 2u}, gb, {d1, 2u}, gg, {d1, 2u}).is_ok());
+
+        const keel::i32 ia[2] = {12, -18};
+        const keel::i32 ib[2] = {18, 24};
+        keel::i32 ig[2] = {}, iu[2] = {}, iv[2] = {}, il[2] = {};
+        CHECK(stem::specfun::ext_gcd_broadcast(ia, {d2, 2u}, ib, {d2, 2u}, ig, iu, iv, {d2, 2u}).is_ok());
+        CHECK(ig[0] == 6 && ia[0] * iu[0] + ib[0] * iv[0] == ig[0]);
+        CHECK(ig[1] == 6 && ia[1] * iu[1] + ib[1] * iv[1] == ig[1]);
+        CHECK(stem::specfun::lcm_broadcast(ia, {d2, 2u}, ib, {d2, 2u}, il, {d2, 2u}).is_ok());
+        CHECK(il[0] == 36 && il[1] == 72);
+    }
+}
+
+void test_extracted_special_and_variants() {
+    // heaviside
+    CHECK(stem::specfun::heaviside(-3.5) == 0.0);
+    CHECK(stem::specfun::heaviside(0.0) == 0.5);
+    CHECK(stem::specfun::heaviside(2.25) == 1.0);
+    CHECK(keel::is_nan(stem::specfun::heaviside(keel::kNaN)));
+
+    // sinint & cosint
+    CHECK(stem::specfun::sinint(0.0) == 0.0);
+    CHECK_NEAR(stem::specfun::sinint(keel::kInf), keel::kHalfPi, 1e-15);
+    CHECK_NEAR(stem::specfun::sinint(-keel::kInf), -keel::kHalfPi, 1e-15);
+    CHECK_NEAR(stem::specfun::sinint(2.0), 1.6054129768026948, 1e-13);
+    CHECK_NEAR(stem::specfun::sinint(-6.0), -1.424687551280507, 1e-13);
+
+    CHECK(keel::is_inf(stem::specfun::cosint_real(0.0)) && stem::specfun::cosint_real(0.0) < 0.0);
+    CHECK(stem::specfun::cosint_real(keel::kInf) == 0.0);
+    CHECK(keel::is_nan(stem::specfun::cosint_real(-1.0)));
+    CHECK_NEAR(stem::specfun::cosint_real(2.0), 0.42298082877486499, 1e-13);
+    CHECK_NEAR(stem::specfun::cosint_real(6.0), -0.068057243893247, 1e-13);
+    const keel::c64 ci_neg = stem::specfun::cosint(-2.0);
+    CHECK_NEAR(ci_neg.real(), 0.42298082877486499, 1e-13);
+    CHECK_NEAR(ci_neg.imag(), keel::kPi, 1e-14);
+    const keel::f64 ci_pos_in[2] = {1.0, 2.0};
+    const keel::f64 ci_neg_in[2] = {2.0, -2.0};
+    CHECK(!stem::specfun::cosint_has_negative({ci_pos_in, 2u}));
+    CHECK(stem::specfun::cosint_has_negative({ci_neg_in, 2u}));
+    keel::f64 ci_r_out[2] = {};
+    keel::c64 ci_c_out[2] = {};
+    stem::specfun::cosint_real_batch({ci_pos_in, 2u}, {ci_r_out, 2u});
+    stem::specfun::cosint_c64_batch({ci_neg_in, 2u}, {ci_c_out, 2u});
+    CHECK_NEAR(ci_r_out[1], 0.42298082877486499, 1e-13);
+    CHECK_NEAR(ci_c_out[1].imag(), keel::kPi, 1e-14);
+
+    // lambertw
+    CHECK(stem::specfun::lambertw(0.0) == 0.0);
+    CHECK_NEAR(stem::specfun::lambertw(1.0), 0.56714329040978384, 1e-14);
+    CHECK_NEAR(stem::specfun::lambertw(-1.0 / keel::exp(1.0)), -1.0, 1e-13);
+    CHECK_NEAR(stem::specfun::lambertw(-1, -0.2), -2.5426413577735265, 1e-13);
+    CHECK(keel::is_nan(stem::specfun::lambertw(0, -0.5)));
+    CHECK(keel::is_nan(stem::specfun::lambertw(1, 1.0)));
+
+    // polygamma psi(k, x), scaled gammainc, upper inverses
+    CHECK_NEAR(stem::specfun::psi(0, 1.0), -0.57721566490153286, 1e-13);
+    CHECK_NEAR(stem::specfun::psi(1, 1.0), keel::kPi * keel::kPi / 6.0, 1e-11);
+    CHECK_NEAR(stem::specfun::psi(2, 1.0), -2.4041138063191886, 1e-10);
+    CHECK(keel::is_inf(stem::specfun::psi(1, 0.0)) && stem::specfun::psi(1, 0.0) > 0.0);
+
+    CHECK_NEAR(stem::specfun::gammainc_scaledlower(2.0, 3.0), 1.791792074197988, 1e-12);
+    CHECK_NEAR(stem::specfun::gammainc_scaledupper(2.0, 3.0), 3.75, 1e-12);
+    CHECK_NEAR(stem::specfun::gammainc_upper(stem::specfun::gammaincinv_upper(1e-8, 3.5), 3.5), 1e-8, 1e-18);
+    CHECK_NEAR(stem::specfun::betainc_upper(0.3, 2.0, 5.0) + stem::specfun::betainc(0.3, 2.0, 5.0), 1.0, 1e-14);
+    CHECK_NEAR(stem::specfun::betainc_upper(stem::specfun::betaincinv_upper(1e-8, 2.5, 4.0), 2.5, 4.0), 1e-8, 1e-18);
+
+    // scaled Bessel / Airy & Legendre normalized modes & tol elliptic
+    CHECK_NEAR(stem::specfun::besseli(0.0, 10.0, true), 0.127833337163429, 1e-12);
+    CHECK_NEAR(stem::specfun::besselk(0.0, 10.0, true), 0.391631934436599, 1e-12);
+    CHECK(keel::is_finite(stem::specfun::besseli(0.0, 1000.0, true)) && stem::specfun::besseli(0.0, 1000.0, true) > 0.0);
+    CHECK(keel::is_finite(stem::specfun::besselk(0.0, 1000.0, true)) && stem::specfun::besselk(0.0, 1000.0, true) > 0.0);
+    const keel::c64 hs = stem::specfun::besselh(0.0, 2.0, stem::specfun::HankelKind::First, true);
+    CHECK_NEAR(hs.real(), 0.370911846383140, 1e-12);
+    CHECK_NEAR(hs.imag(), -0.415974530986934, 1e-12);
+
+    CHECK_NEAR(stem::specfun::airy(5.0, stem::specfun::AiryKind::Ai, true), 0.187002118935943, 1e-12);
+    CHECK_NEAR(stem::specfun::airy(5.0, stem::specfun::AiryKind::AiPrime, true), -0.427035544351945, 1e-12);
+    CHECK_NEAR(stem::specfun::airy(5.0, stem::specfun::AiryKind::Bi, true), 0.381108531088878, 1e-12);
+    CHECK_NEAR(stem::specfun::airy(5.0, stem::specfun::AiryKind::BiPrime, true), 0.831878259124803, 1e-12);
+    const keel::c64 a_neg = stem::specfun::airy_c64(-2.0, stem::specfun::AiryKind::Ai, true);
+    CHECK_NEAR(a_neg.real(), -0.070416026307649, 1e-11);
+    CHECK_NEAR(a_neg.imag(), -0.216230713915358, 1e-11);
+
+    keel::f64 lp[3] = {};
+    CHECK(stem::specfun::legendre(2, 0.5, stem::specfun::LegendreNorm::Sch, {lp, 3u}).is_ok());
+    CHECK_NEAR(lp[0], -0.125, 1e-14);
+    CHECK_NEAR(lp[1], 0.75, 1e-14);
+    CHECK_NEAR(lp[2], 0.649519052838329, 1e-13);
+    CHECK(stem::specfun::legendre(2, 0.5, stem::specfun::LegendreNorm::Norm, {lp, 3u}).is_ok());
+    CHECK_NEAR(lp[0], -0.19764235376052372, 1e-13);
+    CHECK_NEAR(lp[1], 0.8385254915624211, 1e-13);
+    CHECK_NEAR(lp[2], 0.7261843774138907, 1e-13);
+
+    const stem::specfun::EllipKE ke_tol = stem::specfun::ellipke(0.5, 1e-12);
+    CHECK_NEAR(ke_tol.k, 1.8540746773013719, 1e-11);
+    const stem::specfun::EllipJ ej_tol = stem::specfun::ellipj(0.7, 0.4, 1e-12);
+    CHECK_NEAR(ej_tol.sn * ej_tol.sn + ej_tol.cn * ej_tol.cn, 1.0, 1e-11);
 }
 
 bool write_f64_file(keel::StringRef dir, keel::StringRef name, keel::ArrayRef<keel::f64> data) {
@@ -605,6 +746,7 @@ int main(int argc, char** argv) {
     test_erf_and_expint();
     test_bessel_and_airy();
     test_legendre_ellip_marcum_comb();
+    test_extracted_special_and_variants();
 
     if (g_failed != 0) {
         keel::eprintln("test_specfun: {} failure(s)", g_failed);

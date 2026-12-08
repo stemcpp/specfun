@@ -484,6 +484,45 @@ f64 psi(f64 x) noexcept {
     return r + s;
 }
 
+f64 psi(i32 k, f64 x) noexcept {
+    if (k < 0 || is_nan(x)) return Limits<f64>::quiet_nan();
+    if (k == 0) return psi(x);
+    if (x <= 0.0 && x == keel::floor(x)) {
+        return (k % 2 == 1) ? Limits<f64>::infinity() : -Limits<f64>::infinity();
+    }
+    if (is_inf(x)) {
+        return (x > 0.0) ? 0.0 : Limits<f64>::quiet_nan();
+    }
+    f64 fact_k = 1.0;
+    for (i32 i = 2; i <= k; ++i) fact_k *= as<f64>(i);
+    const f64 sign = (k % 2 == 1) ? 1.0 : -1.0;
+
+    f64 r = 0.0;
+    f64 y = x;
+    while (y < 12.0) {
+        r += sign * fact_k / keel::pow(y, as<f64>(k + 1));
+        y += 1.0;
+    }
+    const f64 inv_y = 1.0 / y;
+    const f64 inv_y2 = inv_y * inv_y;
+    const f64 yk = keel::pow(inv_y, as<f64>(k));
+    const f64 fact_km1 = fact_k / as<f64>(k);
+
+    static constexpr f64 kB[5] = {
+        1.0 / 6.0, -1.0 / 30.0, 1.0 / 42.0, -1.0 / 30.0, 5.0 / 66.0
+    };
+    f64 series = fact_km1 + 0.5 * fact_k * inv_y;
+    f64 pow_y2 = inv_y2;
+    f64 binom_num = fact_km1;
+    for (i32 m = 1; m <= 5; ++m) {
+        const i32 two_m = 2 * m;
+        binom_num *= as<f64>((two_m + k - 2) * (two_m + k - 1)) / as<f64>((two_m - 1) * two_m);
+        series += kB[m - 1] * binom_num * pow_y2;
+        pow_y2 *= inv_y2;
+    }
+    return r + sign * yk * series;
+}
+
 f64 gammainc(f64 x, f64 a) noexcept {
     if (is_nan(x) || is_nan(a)) return Limits<f64>::quiet_nan();
     if (x < 0.0 || a <= 0.0) return Limits<f64>::quiet_nan();
@@ -502,6 +541,65 @@ f64 gammainc_upper(f64 x, f64 a) noexcept {
     if (a >= 1.0e6) return gammainc_temme(x, a, true);
     if (x < a + 1.0) return clamp01(1.0 - gser_lower(a, x));
     return gcf_upper(a, x);
+}
+
+f64 gammainc_scaledlower(f64 x, f64 a) noexcept {
+    if (is_nan(x) || is_nan(a) || x < 0.0 || a <= 0.0) return Limits<f64>::quiet_nan();
+    if (x == 0.0) return 1.0;
+    if (is_inf(x)) return Limits<f64>::infinity();
+    if (x < a + 1.0) {
+        constexpr i32 kMaxIter = 20000;
+        constexpr f64 kEps = 1e-15;
+        f64 ap = a;
+        f64 summ = 1.0 / a;
+        f64 del = summ;
+        for (i32 n = 0; n < kMaxIter; ++n) {
+            ap += 1.0;
+            del *= x / ap;
+            summ += del;
+            if (keel::abs(del) < keel::abs(summ) * kEps) break;
+        }
+        return a * summ;
+    }
+    const f64 p = gammainc(x, a);
+    const f64 lp = log_gamma_pref(a, x);
+    const f64 log_scale = keel::log(a) - lp;
+    if (log_scale > 709.782712893384) return Limits<f64>::infinity();
+    return p * keel::exp(log_scale);
+}
+
+f64 gammainc_scaledupper(f64 x, f64 a) noexcept {
+    if (is_nan(x) || is_nan(a) || x < 0.0 || a <= 0.0) return Limits<f64>::quiet_nan();
+    if (x == 0.0) return Limits<f64>::infinity();
+    if (is_inf(x)) return 0.0;
+    if (x >= a + 1.0) {
+        constexpr i32 kMaxIter = 20000;
+        constexpr f64 kEps = 1e-15;
+        constexpr f64 kFpMin = 1e-300;
+        f64 b = x + 1.0 - a;
+        f64 c = 1.0 / kFpMin;
+        f64 d = 1.0 / b;
+        f64 h = d;
+        for (i32 i = 1; i <= kMaxIter; ++i) {
+            const f64 fi = as<f64>(i);
+            const f64 an = -fi * (fi - a);
+            b += 2.0;
+            d = an * d + b;
+            if (keel::abs(d) < kFpMin) d = kFpMin;
+            c = b + an / c;
+            if (keel::abs(c) < kFpMin) c = kFpMin;
+            d = 1.0 / d;
+            const f64 del = d * c;
+            h *= del;
+            if (keel::abs(del - 1.0) < kEps) break;
+        }
+        return a * h;
+    }
+    const f64 q = gammainc_upper(x, a);
+    const f64 lp = log_gamma_pref(a, x);
+    const f64 log_scale = keel::log(a) - lp;
+    if (log_scale > 709.782712893384) return Limits<f64>::infinity();
+    return q * keel::exp(log_scale);
 }
 
 f64 gammaincinv(f64 p, f64 a) noexcept {
@@ -576,6 +674,62 @@ f64 gammaincinv(f64 p, f64 a) noexcept {
     return x;
 }
 
+f64 gammaincinv_upper(f64 q, f64 a) noexcept {
+    if (is_nan(q) || is_nan(a) || a <= 0.0 || q < 0.0 || q > 1.0) {
+        return Limits<f64>::quiet_nan();
+    }
+    if (q == 1.0) return 0.0;
+    if (q == 0.0) return Limits<f64>::infinity();
+    if (q >= 0.5) return gammaincinv(1.0 - q, a);
+
+    f64 x = 0.0;
+    {
+        const f64 z = kSqrt2 * erfcinv(2.0 * q);
+        const f64 t = 1.0 - 1.0 / (9.0 * a) + z / keel::sqrt(9.0 * a);
+        x = (t > 0.05) ? (a * t * t * t) : (a + 1.0);
+    }
+    if (!is_finite(x) || x <= 0.0) x = a + 1.0;
+
+    f64 lo = 0.0;
+    f64 hi = Limits<f64>::infinity();
+    for (i32 it = 0; it < 100; ++it) {
+        // f(x) = q - Q(a, x), strictly increasing in x.
+        const f64 f = q - gammainc_upper(x, a);
+        if (f == 0.0) break;
+        if (f > 0.0) {
+            hi = x;
+        } else {
+            lo = x;
+        }
+        if (keel::abs(f) <= 4e-15 * q) break;
+
+        const f64 log_df = log_gamma_pref(a, x) - keel::log(x);
+        f64 x_new = -1.0;
+        if (log_df > -700.0 && log_df < 700.0) {
+            const f64 df = keel::exp(log_df);
+            const f64 w = f / df;
+            const f64 r = (a - 1.0) / x - 1.0;
+            const f64 wr = w * r;
+            if (keel::abs(wr) < 1.0) {
+                const f64 step = w / (1.0 - 0.5 * wr);
+                if (keel::abs(step) <= 1e-14 * x) break;
+                x_new = x - step;
+            }
+        }
+        if (!(x_new > lo && x_new < hi)) {
+            if (is_finite(hi)) {
+                x_new = (lo > 0.0 && hi / lo > 16.0) ? keel::sqrt(lo * hi) : (0.5 * (lo + hi));
+            } else {
+                x_new = (x > 0.0) ? (2.0 * x) : 1.0;
+            }
+        }
+        const f64 dx = keel::abs(x_new - x);
+        x = x_new;
+        if (dx <= 1e-14 * x) break;
+    }
+    return x;
+}
+
 // ============================================================================
 // 2. Beta & Incomplete Beta
 // ============================================================================
@@ -610,6 +764,14 @@ f64 betainc(f64 x, f64 a, f64 b) noexcept {
         return clamp01(1.0 - tail);
     }
     return clamp01(1.0 - keel::exp(log_bt) * cf);
+}
+
+f64 betainc_upper(f64 x, f64 a, f64 b) noexcept {
+    if (is_nan(x) || is_nan(a) || is_nan(b)) return Limits<f64>::quiet_nan();
+    if (x < 0.0 || x > 1.0 || a <= 0.0 || b <= 0.0) return Limits<f64>::quiet_nan();
+    if (x == 0.0) return 1.0;
+    if (x == 1.0) return 0.0;
+    return betainc(1.0 - x, b, a);
 }
 
 f64 betaincinv(f64 p, f64 a, f64 b) noexcept {
@@ -668,6 +830,15 @@ f64 betaincinv(f64 p, f64 a, f64 b) noexcept {
         if (dx <= 1e-14 * x) break;
     }
     return x;
+}
+
+f64 betaincinv_upper(f64 q, f64 a, f64 b) noexcept {
+    if (is_nan(q) || is_nan(a) || is_nan(b)) return Limits<f64>::quiet_nan();
+    if (a <= 0.0 || b <= 0.0 || q < 0.0 || q > 1.0) return Limits<f64>::quiet_nan();
+    if (q == 1.0) return 0.0;
+    if (q == 0.0) return 1.0;
+    if (q > 0.5) return betaincinv(1.0 - q, a, b);
+    return 1.0 - betaincinv(q, b, a);
 }
 
 // ============================================================================
@@ -776,6 +947,163 @@ f64 expint(f64 x) noexcept {
 }
 
 // ============================================================================
+// 4b. Heaviside, Sine/Cosine Integrals & Lambert W
+// ============================================================================
+
+f64 heaviside(f64 x) noexcept {
+    if (is_nan(x)) return x;
+    if (x < 0.0) return 0.0;
+    if (x == 0.0) return 0.5;
+    return 1.0;
+}
+
+namespace {
+
+f64 eval_pos_ci(f64 ax) noexcept {
+    if (ax <= 4.0) {
+        f64 ci = kEulerGamma + keel::log(ax);
+        f64 p = 1.0;
+        for (i32 k = 1; k < 60; ++k) {
+            p *= -ax * ax / (as<f64>(2 * k - 1) * as<f64>(2 * k));
+            const f64 term = p / as<f64>(2 * k);
+            ci += term;
+            if (keel::abs(term) < 1e-16 * keel::abs(ci)) break;
+        }
+        return ci;
+    }
+    const c64 z(0.0, ax);
+    c64 cf(0.0, 0.0);
+    for (i32 k = 120; k >= 1; --k) {
+        const f64 kk = as<f64>(k);
+        cf = c64(-kk * kk, 0.0) / (z + as<f64>(2 * k + 1) + cf);
+    }
+    const c64 h = 1.0 / (z + 1.0 + cf);
+    const f64 f = -h.imag();
+    const f64 g = h.real();
+    return f * keel::sin(ax) - g * keel::cos(ax);
+}
+
+} // namespace
+
+f64 sinint(f64 x) noexcept {
+    if (is_nan(x)) return x;
+    if (is_inf(x)) return (x > 0.0) ? kHalfPi : -kHalfPi;
+    if (x == 0.0) return 0.0;
+    const f64 sgn = (x < 0.0) ? -1.0 : 1.0;
+    const f64 ax = keel::abs(x);
+    f64 si = 0.0;
+    if (ax <= 4.0) {
+        si = ax;
+        f64 p = ax;
+        for (i32 k = 1; k < 60; ++k) {
+            p *= -ax * ax / (as<f64>(2 * k) * as<f64>(2 * k + 1));
+            const f64 term = p / as<f64>(2 * k + 1);
+            si += term;
+            if (keel::abs(term) < 1e-16 * keel::abs(si)) break;
+        }
+    } else {
+        const c64 z(0.0, ax);
+        c64 cf(0.0, 0.0);
+        for (i32 k = 120; k >= 1; --k) {
+            const f64 kk = as<f64>(k);
+            cf = c64(-kk * kk, 0.0) / (z + as<f64>(2 * k + 1) + cf);
+        }
+        const c64 h = 1.0 / (z + 1.0 + cf);
+        const f64 f = -h.imag();
+        const f64 g = h.real();
+        si = kHalfPi - f * keel::cos(ax) - g * keel::sin(ax);
+    }
+    return sgn * si;
+}
+
+f64 cosint_real(f64 x) noexcept {
+    if (is_nan(x) || x < 0.0) return Limits<f64>::quiet_nan();
+    if (x == 0.0) return -Limits<f64>::infinity();
+    if (is_inf(x)) return 0.0;
+    return eval_pos_ci(x);
+}
+
+c64 cosint(f64 x) noexcept {
+    if (is_nan(x)) return c64(x, x);
+    if (x == 0.0) return c64(-Limits<f64>::infinity(), 0.0);
+    if (is_inf(x)) return c64(0.0, (x < 0.0) ? kPi : 0.0);
+    return c64(eval_pos_ci(keel::abs(x)), (x < 0.0) ? kPi : 0.0);
+}
+
+bool cosint_has_negative(ArrayRef<f64> in) noexcept {
+    for (usize i = 0; i < in.size(); ++i) {
+        if (in[i] < 0.0) return true;
+    }
+    return false;
+}
+
+void cosint_real_batch(ArrayRef<f64> in, MutArrayRef<f64> out) noexcept {
+    const usize n = keel::min(in.size(), out.size());
+    for (usize i = 0; i < n; ++i) {
+        out[i] = cosint_real(in[i]);
+    }
+}
+
+void cosint_c64_batch(ArrayRef<f64> in, MutArrayRef<c64> out) noexcept {
+    const usize n = keel::min(in.size(), out.size());
+    for (usize i = 0; i < n; ++i) {
+        out[i] = cosint(in[i]);
+    }
+}
+
+f64 lambertw(i32 k, f64 z) noexcept {
+    if (is_nan(z)) return z;
+    const f64 neg_inv_e = -1.0 / keel::exp(1.0);
+    if (k == 0) {
+        if (z == 0.0) return 0.0;
+        if (is_inf(z) && z > 0.0) return z;
+        if (z < neg_inv_e) return Limits<f64>::quiet_nan();
+        if (keel::abs(z - neg_inv_e) <= 1e-15) return -1.0;
+        f64 w = 0.0;
+        if (z < -0.3) {
+            const f64 p = keel::sqrt(2.0 * (keel::exp(1.0) * z + 1.0));
+            w = -1.0 + p - p * p / 3.0;
+        } else if (z < 1.0) {
+            w = z * (1.0 - z + 1.5 * z * z) / (1.0 + 0.5 * z * z);
+        } else {
+            const f64 lz = keel::log(z);
+            w = lz - (lz > 0.0 ? keel::log(lz) : 0.0);
+        }
+        for (i32 it = 0; it < 50; ++it) {
+            const f64 ew = keel::exp(w);
+            const f64 f = w * ew - z;
+            if (keel::abs(f) <= 1e-15 * (keel::abs(z) + 1.0)) break;
+            const f64 wp1 = w + 1.0;
+            const f64 denom = ew * wp1 - (w + 2.0) * f / (2.0 * wp1);
+            if (denom == 0.0) break;
+            const f64 dw = f / denom;
+            w -= dw;
+            if (keel::abs(dw) <= 1e-15 * keel::abs(w)) break;
+        }
+        return w;
+    }
+    if (k == -1) {
+        if (z < neg_inv_e || z >= 0.0) return Limits<f64>::quiet_nan();
+        if (keel::abs(z - neg_inv_e) <= 1e-15) return -1.0;
+        f64 w = (z > -0.2) ? (keel::log(-z) - keel::log(-keel::log(-z)))
+                             : (-1.0 - keel::sqrt(2.0 * (keel::exp(1.0) * z + 1.0)));
+        for (i32 it = 0; it < 50; ++it) {
+            const f64 ew = keel::exp(w);
+            const f64 f = w * ew - z;
+            if (keel::abs(f) <= 1e-15 * (keel::abs(z) + 1.0)) break;
+            const f64 wp1 = w + 1.0;
+            const f64 denom = ew * wp1 - (w + 2.0) * f / (2.0 * wp1);
+            if (denom == 0.0) break;
+            const f64 dw = f / denom;
+            w -= dw;
+            if (keel::abs(dw) <= 1e-15 * keel::abs(w)) break;
+        }
+        return w;
+    }
+    return Limits<f64>::quiet_nan();
+}
+
+// ============================================================================
 // 7. Associated Legendre Functions
 // ============================================================================
 
@@ -812,12 +1140,69 @@ Error legendre(i32 n, f64 x, MutArrayRef<f64> out) noexcept {
     return Error::ok();
 }
 
+Error legendre(i32 n, f64 x, LegendreNorm norm, MutArrayRef<f64> out) noexcept {
+    if (norm == LegendreNorm::Unnorm) {
+        return legendre(n, x, out);
+    }
+    if (norm != LegendreNorm::Sch && norm != LegendreNorm::Norm) {
+        return ErrorCode::InvalidArgument;
+    }
+    if (n < 0 || out.size() < as<usize>(n) + 1) return ErrorCode::InvalidArgument;
+    if (!is_finite(x) || keel::abs(x) > 1.0) {
+        return ErrorCode::InvalidArgument;
+    }
+
+    const f64 sx = keel::sqrt(keel::max(0.0, 1.0 - x * x));
+    const f64 fn = as<f64>(n);
+    const f64 norm0 = (norm == LegendreNorm::Norm) ? keel::sqrt(fn + 0.5) : 1.0;
+    const f64 norm_m = (norm == LegendreNorm::Norm) ? keel::sqrt(0.5 * (fn + 0.5)) : 1.0;
+
+    f64 smm = 1.0;
+    for (i32 m = 0; m <= n; ++m) {
+        if (m == 1) {
+            smm = sx;
+        } else if (m >= 2) {
+            const f64 fm = as<f64>(m);
+            smm *= keel::sqrt((2.0 * fm - 1.0) / (2.0 * fm)) * sx;
+        }
+        f64 val = 0.0;
+        if (n == m) {
+            val = smm;
+        } else {
+            f64 smmp1 = keel::sqrt(2.0 * as<f64>(m) + 1.0) * x * smm;
+            if (n == m + 1) {
+                val = smmp1;
+            } else {
+                f64 prev2 = smm;
+                f64 prev1 = smmp1;
+                const f64 m2 = as<f64>(m) * as<f64>(m);
+                for (i32 l = m + 2; l <= n; ++l) {
+                    const f64 fl = as<f64>(l);
+                    const f64 lm1 = fl - 1.0;
+                    const f64 next = ((2.0 * fl - 1.0) * x * prev1 -
+                                      keel::sqrt(lm1 * lm1 - m2) * prev2) /
+                                     keel::sqrt(fl * fl - m2);
+                    prev2 = prev1;
+                    prev1 = next;
+                }
+                val = prev1;
+            }
+        }
+        out[as<usize>(m)] = val * ((m == 0) ? norm0 : norm_m);
+    }
+    return Error::ok();
+}
+
 // ============================================================================
 // 8. Complete Elliptic Integrals & Jacobi Elliptic Functions
 // ============================================================================
 
 EllipKE ellipke(f64 m) noexcept {
-    if (is_nan(m)) {
+    return ellipke(m, 1e-15);
+}
+
+EllipKE ellipke(f64 m, f64 tol) noexcept {
+    if (is_nan(m) || is_nan(tol) || !(tol > 0.0)) {
         const f64 nan = Limits<f64>::quiet_nan();
         return EllipKE{nan, nan};
     }
@@ -833,7 +1218,7 @@ EllipKE ellipke(f64 m) noexcept {
     f64 scale = 0.25;
     for (i32 i = 0; i < 64; ++i) {
         const f64 diff = a - g;
-        if (keel::abs(diff) <= 1e-15 * a) break;
+        if (keel::abs(diff) <= tol * a) break;
         sum += scale * diff * diff;
         const f64 a_new = 0.5 * (a + g);
         const f64 g_new = keel::sqrt(a * g);
@@ -847,7 +1232,11 @@ EllipKE ellipke(f64 m) noexcept {
 }
 
 EllipJ ellipj(f64 u, f64 m) noexcept {
-    if (is_nan(u) || is_nan(m) || m < 0.0 || m > 1.0) {
+    return ellipj(u, m, 1e-15);
+}
+
+EllipJ ellipj(f64 u, f64 m, f64 tol) noexcept {
+    if (is_nan(u) || is_nan(m) || is_nan(tol) || !(tol > 0.0) || m < 0.0 || m > 1.0) {
         const f64 nan = Limits<f64>::quiet_nan();
         return EllipJ{nan, nan, nan};
     }
@@ -872,7 +1261,7 @@ EllipJ ellipj(f64 u, f64 m) noexcept {
         c[i] = cn_;
         b = bn;
         n = i;
-        if (keel::abs(cn_) < 1e-15 * keel::abs(an)) break;
+        if (keel::abs(cn_) < tol * keel::abs(an)) break;
     }
     f64 phi = keel::ldexp(a[n] * u, n);
     for (i32 i = n; i >= 1; --i) {
