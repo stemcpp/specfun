@@ -409,19 +409,8 @@ f64 gammaln(f64 x) noexcept {
     if (is_nan(x)) return x;
     if (is_inf(x)) return Limits<f64>::infinity();
     if (x <= 0.0 && x == keel::floor(x)) return Limits<f64>::infinity();
-
-    if (x < 0.5) {
-        // Reflection: ln|Gamma(x)| = ln(pi / |sin(pi*x)|) - ln|Gamma(1 - x)|
-        const f64 s = keel::abs(sinpi_reduced(x));
-        return keel::log(kPi / s) - gammaln(1.0 - x);
-    }
-
-    // Exact zeros at x = 1 and x = 2.
     if (x == 1.0 || x == 2.0) return 0.0;
-
-    const f64 z = x - 1.0;
-    const f64 t = z + kLanczosG + 0.5;
-    return kHalfLn2Pi + (z + 0.5) * keel::log(t) - t + keel::log(lanczos_sum(z));
+    return keel::lgamma(x);
 }
 
 f64 gamma(f64 x) noexcept {
@@ -438,24 +427,7 @@ f64 gamma(f64 x) noexcept {
     }
 
     if (x > 171.624376956302725) return Limits<f64>::infinity();
-
-    if (x < 0.5) {
-        // Reflection: Gamma(x) = pi / (sin(pi * x) * Gamma(1 - x))
-        const f64 s = sinpi_reduced(x);
-        const f64 lg = gammaln(1.0 - x);
-        if (lg > 709.0) return (s >= 0.0) ? 0.0 : -0.0;
-        return kPi / (s * gamma(1.0 - x));
-    }
-
-    const f64 z = x - 1.0;
-    const f64 t = z + kLanczosG + 0.5;
-    const f64 sum = lanczos_sum(z);
-    // Split pow(t, z + 0.5) to avoid intermediate overflow for x in [142, 171].
-    if (x > 140.0) {
-        const f64 half_pow = keel::pow(t, 0.5 * (z + 0.5));
-        return kSqrt2Pi * half_pow * keel::exp(-t) * half_pow * sum;
-    }
-    return kSqrt2Pi * keel::pow(t, z + 0.5) * keel::exp(-t) * sum;
+    return keel::tgamma(x);
 }
 
 f64 psi(f64 x) noexcept {
