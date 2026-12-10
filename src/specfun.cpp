@@ -918,6 +918,73 @@ f64 expint(f64 x) noexcept {
     return h * keel::exp(-x);
 }
 
+c64 expint_c64(c64 z) noexcept {
+    if (is_nan(z.real()) || is_nan(z.imag())) {
+        return c64(Limits<f64>::quiet_nan(), Limits<f64>::quiet_nan());
+    }
+    if (z.real() == 0.0 && z.imag() == 0.0) {
+        return c64(Limits<f64>::infinity(), 0.0);
+    }
+    if (is_inf(z.real()) || is_inf(z.imag())) {
+        if (z.real() < 0.0 && z.imag() == 0.0) {
+            return c64(-Limits<f64>::infinity(), -kPi);
+        }
+        return c64(0.0, 0.0);
+    }
+    if (z.imag() == 0.0 && z.real() > 0.0) {
+        return c64(expint(z.real()), 0.0);
+    }
+    const f64 az = keel::abs(z);
+    if (z.imag() == 0.0 && z.real() < 0.0 && az > 35.0) {
+        const f64 x = -z.real();
+        if (x > 709.0) return c64(-Limits<f64>::infinity(), -kPi);
+        f64 term = 1.0;
+        f64 sum = 1.0;
+        const i32 k_max = keel::min(i32{80}, as<i32>(x));
+        for (i32 k = 1; k <= k_max; ++k) {
+            term *= as<f64>(k) / x;
+            sum += term;
+            if (keel::abs(term) < 1e-16 * keel::abs(sum)) break;
+        }
+        return c64(-(keel::exp(x) / x) * sum, -kPi);
+    }
+    if (az <= 4.0 || (z.real() < 0.0 && keel::abs(z.imag()) < 0.5 && az <= 20.0)) {
+        c64 term(1.0, 0.0);
+        c64 sum(0.0, 0.0);
+        for (i32 n = 1; n <= 200; ++n) {
+            const f64 fn = as<f64>(n);
+            term *= (-z) / fn;
+            const c64 add = -term / fn;
+            sum += add;
+            if (n > 4 && keel::abs(add) <= 1e-16 * (1.0 + keel::abs(sum))) break;
+        }
+        const c64 lnz = (z.imag() == 0.0 && z.real() < 0.0)
+            ? c64(keel::log(-z.real()), kPi)
+            : keel::log(z);
+        return c64(-kEulerGamma, 0.0) - lnz + sum;
+    }
+    if (z.real() > 740.0) return c64(0.0, 0.0);
+    constexpr f64 kTiny = 1e-300;
+    c64 b = z + c64(1.0, 0.0);
+    c64 c(1.0 / kTiny, 0.0);
+    c64 d = c64(1.0, 0.0) / b;
+    c64 h = d;
+    for (i32 i = 1; i <= 300; ++i) {
+        const f64 fi = as<f64>(i);
+        const c64 a(-fi * fi, 0.0);
+        b += c64(2.0, 0.0);
+        d = a * d + b;
+        if (keel::abs(d) < kTiny) d = c64(kTiny, 0.0);
+        d = c64(1.0, 0.0) / d;
+        c = b + a / c;
+        if (keel::abs(c) < kTiny) c = c64(kTiny, 0.0);
+        const c64 del = c * d;
+        h *= del;
+        if (keel::abs(del - c64(1.0, 0.0)) < 1e-16) break;
+    }
+    return h * keel::exp(-z);
+}
+
 // ============================================================================
 // 4b. Heaviside, Sine/Cosine Integrals & Lambert W
 // ============================================================================

@@ -346,6 +346,45 @@ Error nchoosek_table(ArrayRef<f64> v, usize k, MutMatRef<f64> out, Allocator* sc
     return Error::ok();
 }
 
+Error nchoosek_index_table(usize n, usize k, MutMatRef<usize> out, Allocator* scratch_alloc) {
+    if (k > n) return ErrorCode::InvalidArgument;
+    if (k == 0) {
+        return (out.cols() == 0) ? Error::ok() : ErrorCode::InvalidArgument;
+    }
+
+    const Result<usize> rows_res = nchoosek_row_count(n, k);
+    if (rows_res.is_err()) return rows_res.error();
+    const usize rows = *rows_res;
+    if (out.rows() != rows || out.cols() != k) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<usize> idx(k, scratch.allocator());
+    for (usize i = 0; i < k; ++i) idx[i] = i;
+
+    usize row = 0;
+    while (true) {
+        for (usize j = 0; j < k; ++j) {
+            out(row, j) = idx[j];
+        }
+        ++row;
+        usize i = k;
+        while (i-- > 0) {
+            if (idx[i] != n - k + i) {
+                ++idx[i];
+                for (usize j = i + 1; j < k; ++j) {
+                    idx[j] = idx[j - 1] + 1;
+                }
+                break;
+            }
+            if (i == 0) {
+                row = rows;
+            }
+        }
+        if (row >= rows) break;
+    }
+    return Error::ok();
+}
+
 Error perms_table(ArrayRef<f64> v, MutMatRef<f64> out, Allocator* scratch_alloc) {
     if (v.empty()) {
         return (out.cols() == 0) ? Error::ok() : ErrorCode::InvalidArgument;
@@ -359,6 +398,30 @@ Error perms_table(ArrayRef<f64> v, MutMatRef<f64> out, Allocator* scratch_alloc)
     ArenaTemp scratch = get_scratch(scratch_alloc);
     Array<f64> cur(v, scratch.allocator());
     keel::sort(cur.begin(), cur.end(), [](f64 a, f64 b) noexcept { return a > b; });
+
+    usize row = 0;
+    do {
+        for (usize c = 0; c < n; ++c) {
+            out(row, c) = cur[c];
+        }
+        ++row;
+    } while (keel::prev_permutation(cur.begin(), cur.end()));
+
+    return Error::ok();
+}
+
+Error perms_index_table(usize n, MutMatRef<usize> out, Allocator* scratch_alloc) {
+    if (n == 0) {
+        return (out.cols() == 0) ? Error::ok() : ErrorCode::InvalidArgument;
+    }
+    if (n > kPermsMaxN) return ErrorCode::InvalidArgument;
+
+    const usize rows = as<usize>(factorial_u64(n));
+    if (out.rows() != rows || out.cols() != n) return ErrorCode::InvalidArgument;
+
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<usize> cur(n, scratch.allocator());
+    for (usize i = 0; i < n; ++i) cur[i] = n - 1u - i;
 
     usize row = 0;
     do {

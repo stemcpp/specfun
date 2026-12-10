@@ -109,6 +109,9 @@ using keel::usize;
 /// Exponential integral E_1(x) = integral_x^inf (e^-t / t) dt for x > 0.
 [[nodiscard]] f64 expint(f64 x) noexcept;
 
+/// Complex exponential integral E_1(z) = integral_z^inf (e^-t / t) dt with negative-real branch cut.
+[[nodiscard]] c64 expint_c64(c64 z) noexcept;
+
 /// Heaviside step function H(x): 0 for x < 0, 0.5 for x == 0, 1 for x > 0, NaN for NaN.
 [[nodiscard]] f64 heaviside(f64 x) noexcept;
 
@@ -175,6 +178,21 @@ enum class HankelKind : u8 {
 /// Hankel function H_nu^(k)(x), optionally scaled by exp(-i*x) (k=1) or exp(+i*x) (k=2).
 [[nodiscard]] c64 besselh(f64 nu, f64 x, HankelKind kind, bool scale) noexcept;
 
+/// Complex Bessel function of the first kind J_nu(z), optionally scaled by exp(-|Im(z)|).
+[[nodiscard]] c64 besselj_c64(f64 nu, c64 z, bool scale = false) noexcept;
+
+/// Complex Bessel function of the second kind Y_nu(z), optionally scaled by exp(-|Im(z)|).
+[[nodiscard]] c64 bessely_c64(f64 nu, c64 z, bool scale = false) noexcept;
+
+/// Complex modified Bessel function of the first kind I_nu(z), optionally scaled by exp(-|Re(z)|).
+[[nodiscard]] c64 besseli_c64(f64 nu, c64 z, bool scale = false) noexcept;
+
+/// Complex modified Bessel function of the second kind K_nu(z), optionally scaled by exp(z).
+[[nodiscard]] c64 besselk_c64(f64 nu, c64 z, bool scale = false) noexcept;
+
+/// Complex Hankel function H_nu^(k)(z), optionally scaled by exp(-i*z) (k=1) or exp(+i*z) (k=2).
+[[nodiscard]] c64 besselh_c64(f64 nu, c64 z, HankelKind kind = HankelKind::First, bool scale = false) noexcept;
+
 // ============================================================================
 // 6. Airy Functions
 // ============================================================================
@@ -194,6 +212,9 @@ enum class AiryKind : u8 {
 
 /// Complex-valued Airy function with optional exponential scaling (handles complex scaling for Ai/Ai' when x < 0).
 [[nodiscard]] c64 airy_c64(f64 x, AiryKind kind, bool scale) noexcept;
+
+/// Complex Airy function Ai(z), Ai'(z), Bi(z), or Bi'(z) with optional exponential scaling.
+[[nodiscard]] c64 airy_c64(c64 z, AiryKind kind = AiryKind::Ai, bool scale = false) noexcept;
 
 // ============================================================================
 // 7. Associated Legendre Functions
@@ -282,10 +303,18 @@ inline constexpr usize kPermsMaxN = 11;
 [[nodiscard]] Error nchoosek_table(ArrayRef<f64> v, usize k, MutMatRef<f64> out,
                                  Allocator* scratch_alloc = nullptr);
 
+/// Generates 0-based index combinations of `0..n-1` taken `k` at a time into `(C(n, k) x k)`.
+[[nodiscard]] Error nchoosek_index_table(usize n, usize k, MutMatRef<usize> out,
+                                       Allocator* scratch_alloc = nullptr);
+
 /// Generates permutations of `v` in reverse lexicographic order into column-major `out`
 /// of shape `(v.size()! x v.size())` (requires `v.size() <= kPermsMaxN`; if `v.empty()`, requires `out.cols() == 0`).
 [[nodiscard]] Error perms_table(ArrayRef<f64> v, MutMatRef<f64> out,
                               Allocator* scratch_alloc = nullptr);
+
+/// Generates 0-based index permutations of `0..n-1` in reverse lexicographic order into `(n! x n)`.
+[[nodiscard]] Error perms_index_table(usize n, MutMatRef<usize> out,
+                                    Allocator* scratch_alloc = nullptr);
 
 /// Deterministic trial-division / Miller-Rabin primality check for 64-bit unsigned integer.
 [[nodiscard]] bool is_prime_u64(u64 n) noexcept;

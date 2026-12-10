@@ -735,6 +735,91 @@ keel::i32 dump_reference(keel::StringRef dir) {
     return 0;
 }
 
+void test_complex_bessel_airy_expint_and_tables() {
+    // expint_c64 on negative real axis: E_1(-1) = -Ei(1) - i*pi
+    const keel::c64 e_neg = stem::specfun::expint_c64(keel::c64(-1.0, 0.0));
+    CHECK_NEAR(e_neg.real(), -1.8951178163559368, 1e-11);
+    CHECK_NEAR(e_neg.imag(), -keel::kPi, 1e-12);
+
+    // Complex Bessel Wronskians across all 4 quadrants and negative order.
+    const keel::c64 zs[4] = {
+        keel::c64(1.5, 0.7), keel::c64(-1.5, 0.7), keel::c64(-1.5, -0.7), keel::c64(1.5, -0.7)
+    };
+    const keel::f64 nus[3] = {0.5, 1.3, -0.7};
+    for (keel::f64 nu : nus) {
+        for (const keel::c64 z : zs) {
+            const keel::c64 j0 = stem::specfun::besselj_c64(nu, z);
+            const keel::c64 j1 = stem::specfun::besselj_c64(nu + 1.0, z);
+            const keel::c64 y0 = stem::specfun::bessely_c64(nu, z);
+            const keel::c64 y1 = stem::specfun::bessely_c64(nu + 1.0, z);
+            const keel::c64 w_jy = j0 * y1 - j1 * y0;
+            const keel::c64 exp_jy = keel::c64(-2.0, 0.0) / (keel::kPi * z);
+            CHECK_NEAR(keel::abs(w_jy - exp_jy), 0.0, 1e-10);
+
+            const keel::c64 i0 = stem::specfun::besseli_c64(nu, z);
+            const keel::c64 i1 = stem::specfun::besseli_c64(nu + 1.0, z);
+            const keel::c64 k0 = stem::specfun::besselk_c64(nu, z);
+            const keel::c64 k1 = stem::specfun::besselk_c64(nu + 1.0, z);
+            const keel::c64 w_ik = i0 * k1 + i1 * k0;
+            const keel::c64 exp_ik = keel::c64(1.0, 0.0) / z;
+            CHECK_NEAR(keel::abs(w_ik - exp_ik), 0.0, 1e-10);
+
+            // Scaling checks.
+            const keel::c64 j0_sc = stem::specfun::besselj_c64(nu, z, true);
+            CHECK_NEAR(keel::abs(j0_sc - j0 * keel::exp(-keel::abs(z.imag()))), 0.0, 1e-11);
+            const keel::c64 i0_sc = stem::specfun::besseli_c64(nu, z, true);
+            CHECK_NEAR(keel::abs(i0_sc - i0 * keel::exp(-keel::abs(z.real()))), 0.0, 1e-11);
+            const keel::c64 k0_sc = stem::specfun::besselk_c64(nu, z, true);
+            CHECK_NEAR(keel::abs(k0_sc - k0 * keel::exp(z)), 0.0, 1e-11);
+            const keel::c64 h1 = stem::specfun::besselh_c64(nu, z, stem::specfun::HankelKind::First, false);
+            const keel::c64 h1_sc = stem::specfun::besselh_c64(nu, z, stem::specfun::HankelKind::First, true);
+            CHECK_NEAR(keel::abs(h1_sc - h1 * keel::exp(keel::c64(0.0, -1.0) * z)), 0.0, 1e-10);
+            const keel::c64 h2 = stem::specfun::besselh_c64(nu, z, stem::specfun::HankelKind::Second, false);
+            const keel::c64 h2_sc = stem::specfun::besselh_c64(nu, z, stem::specfun::HankelKind::Second, true);
+            CHECK_NEAR(keel::abs(h2_sc - h2 * keel::exp(keel::c64(0.0, 1.0) * z)), 0.0, 1e-10);
+        }
+    }
+
+    // Large |Im(z)| scaled Hankel must stay finite without Inf*0 = NaN overflow.
+    const keel::c64 h1_pos_inf = stem::specfun::besselh_c64(
+        -0.5, keel::c64(1.0, 1000.0), stem::specfun::HankelKind::First, true);
+    const keel::c64 h1_neg_inf = stem::specfun::besselh_c64(
+        -0.5, keel::c64(1.0, -1000.0), stem::specfun::HankelKind::First, true);
+    CHECK(keel::is_finite(h1_pos_inf.real()) && keel::is_finite(h1_pos_inf.imag()));
+    CHECK(keel::is_finite(h1_neg_inf.real()) && keel::is_finite(h1_neg_inf.imag()));
+
+    // besselh_c64 at z == 0 returns J_nu(0) -/+ i*Inf.
+    const keel::c64 h1_zero = stem::specfun::besselh_c64(0.0, keel::c64(0.0, 0.0), stem::specfun::HankelKind::First);
+    CHECK_NEAR(h1_zero.real(), 1.0, 1e-14);
+    CHECK(keel::is_inf(h1_zero.imag()) && h1_zero.imag() < 0.0);
+
+    // Complex Airy Wronskian Ai(z)*Bi'(z) - Ai'(z)*Bi(z) == 1/pi across RHP and LHP.
+    for (const keel::c64 z : zs) {
+        const keel::c64 ai = stem::specfun::airy_c64(z, stem::specfun::AiryKind::Ai);
+        const keel::c64 aip = stem::specfun::airy_c64(z, stem::specfun::AiryKind::AiPrime);
+        const keel::c64 bi = stem::specfun::airy_c64(z, stem::specfun::AiryKind::Bi);
+        const keel::c64 bip = stem::specfun::airy_c64(z, stem::specfun::AiryKind::BiPrime);
+        const keel::c64 wr = ai * bip - aip * bi;
+        CHECK_NEAR(keel::abs(wr - keel::c64(keel::kInvPi, 0.0)), 0.0, 1e-11);
+
+        const keel::c64 zeta = (2.0 / 3.0) * z * keel::sqrt(z);
+        const keel::c64 ai_sc = stem::specfun::airy_c64(z, stem::specfun::AiryKind::Ai, true);
+        const keel::c64 bi_sc = stem::specfun::airy_c64(z, stem::specfun::AiryKind::Bi, true);
+        CHECK_NEAR(keel::abs(ai_sc - ai * keel::exp(zeta)), 0.0, 1e-10);
+        CHECK_NEAR(keel::abs(bi_sc - bi * keel::exp(-keel::abs(zeta.real()))), 0.0, 1e-10);
+    }
+
+    // Combinatorial index tables.
+    keel::Array<keel::usize> comb_idx(12);
+    CHECK(stem::specfun::nchoosek_index_table(4, 2, keel::MutMatRef<keel::usize>(comb_idx.as_mut_ref(), 6, 2)).is_ok());
+    CHECK(comb_idx[0] == 0 && comb_idx[6] == 1);
+    CHECK(comb_idx[5] == 2 && comb_idx[11] == 3);
+
+    keel::Array<keel::usize> perm_idx(18);
+    CHECK(stem::specfun::perms_index_table(3, keel::MutMatRef<keel::usize>(perm_idx.as_mut_ref(), 6, 3)).is_ok());
+    CHECK(perm_idx[0] == 2 && perm_idx[6] == 1 && perm_idx[12] == 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -747,6 +832,7 @@ int main(int argc, char** argv) {
     test_bessel_and_airy();
     test_legendre_ellip_marcum_comb();
     test_extracted_special_and_variants();
+    test_complex_bessel_airy_expint_and_tables();
 
     if (g_failed != 0) {
         keel::eprintln("test_specfun: {} failure(s)", g_failed);
