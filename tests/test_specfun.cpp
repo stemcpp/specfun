@@ -1,3 +1,4 @@
+#include "keel/core.h"
 #include "keel/format.h"
 #include "keel/fs.h"
 #include "keel/math.h"
@@ -694,7 +695,7 @@ keel::i32 dump_reference(keel::StringRef dir) {
         keel::f64 buf[8];
         const keel::f64 lxs[] = {-0.9, -0.3, 0.0, 0.5, 1.0};
         for (keel::f64 x : lxs) {
-            (void)stem::specfun::legendre(5, x, keel::MutArrayRef<keel::f64>(buf, 6));
+            keel::discard(stem::specfun::legendre(5, x, keel::MutArrayRef<keel::f64>(buf, 6)));
             for (keel::i32 m = 0; m <= 5; ++m) leg_o.push_back(buf[m]);
         }
         if (!write_f64_file(dir, "legendre.bin", leg_o)) return 2;
