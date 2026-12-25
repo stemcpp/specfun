@@ -9,44 +9,10 @@ namespace stem::specfun {
 namespace {
 
 constexpr f64 kInvSqrtPi = 0.564189583547756286948079451560772586;
-constexpr f64 kSqrt2Pi = 2.50662827463100050241576528481104525;
 constexpr f64 kHalfLn2Pi = 0.918938533204672741780329736405617640;
 constexpr f64 kEulerGamma = 0.577215664901532860606512090082402431;
 
-// Lanczos g = 7, n = 9 coefficients (Paul Godfrey, full IEEE-754 double accuracy).
-constexpr f64 kLanczosG = 7.0;
-constexpr f64 kLanczosC[9] = {
-    0.99999999999980993227684700473478,
-    676.520368121885098567009190444019,
-    -1259.13921672240287047156078755283,
-    771.3234287776530788486528258894,
-    -176.61502916214059906584551354,
-    12.507343278686904814458936853,
-    -0.13857109526572011689554707,
-    9.984369578019570859563e-6,
-    1.50563273514931155834e-7,
-};
-
-f64 lanczos_sum(f64 z) noexcept {
-    f64 x = kLanczosC[0];
-    for (i32 i = 1; i < 9; ++i) {
-        x += kLanczosC[i] / (z + as<f64>(i));
-    }
-    return x;
-}
-
-// Range-reduced sin(pi * x) and cot(pi * x) for accurate reflection formulas at large negative x.
-f64 sinpi_reduced(f64 x) noexcept {
-    f64 r = keel::fmod(x, 2.0);
-    if (r < 0.0) r += 2.0;
-    if (r == 0.0 || r == 1.0) return 0.0;
-    if (r == 0.5) return 1.0;
-    if (r == 1.5) return -1.0;
-    if (r > 1.0) return -keel::sin(kPi * (r - 1.0));
-    if (r > 0.5) return keel::sin(kPi * (1.0 - r));
-    return keel::sin(kPi * r);
-}
-
+// Range-reduced cot(pi * x) for accurate reflection formulas at large negative x.
 f64 cotpi_reduced(f64 x) noexcept {
     f64 r = keel::fmod(x, 1.0);
     if (r < 0.0) r += 1.0;

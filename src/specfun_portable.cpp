@@ -10,7 +10,9 @@ using keel::as;
 
 namespace {
 
+#if defined(STEM_SPECFUN_WITH_THREADS)
 inline constexpr usize kSpecfunThreshold = 2048;
+#endif
 
 template <typename F>
 inline void specfun_parallel(usize n, F&& fn) noexcept {
