@@ -387,7 +387,7 @@ using keel::as;
 
 namespace {
 
-inline constexpr usize kSpecfunThreshold = 2048;
+[[maybe_unused]] inline constexpr usize kSpecfunThreshold = 2048;
 
 template <typename F>
 inline void specfun_parallel(usize n, F&& fn) noexcept {
